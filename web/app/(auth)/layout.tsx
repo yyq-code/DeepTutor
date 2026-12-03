@@ -4,7 +4,7 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen grid items-stretch bg-[var(--background)] lg:grid-cols-[minmax(20rem,0.8fr)_1fr]">
+    <div className="studio-auth grid min-h-dvh items-stretch bg-[var(--background)] lg:grid-cols-[minmax(20rem,0.8fr)_1fr]">
       <aside className="hidden lg:flex flex-col justify-between bg-[#123c36] text-[#ecf6eb] px-12 py-14">
         <span className="text-2xl font-semibold tracking-tight">问鹿 Wenluma</span>
         <div lang="zh-CN" className="my-12 max-w-md">
@@ -17,7 +17,7 @@ export default function AuthLayout({
         </div>
         <span aria-hidden="true" />
       </aside>
-      <main className="flex min-h-screen items-center justify-center px-5 py-10">{children}</main>
+      <main className="flex min-w-0 items-center justify-center px-5 py-8">{children}</main>
     </div>
   );
 }
