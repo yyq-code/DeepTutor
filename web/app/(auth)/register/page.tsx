@@ -21,7 +21,7 @@ export default function RegisterPage() {
   useEffect(() => {
     // Redirect if already logged in
     fetchAuthStatus().then((status) => {
-      if (status?.authenticated) router.replace("/");
+      if (status?.authenticated) router.replace(status.trial ? "/trial" : "/chat");
     });
 
     // Check if this will be the first (admin) user
@@ -44,7 +44,7 @@ export default function RegisterPage() {
     const result = await register(username, password);
 
     if (result.ok) {
-      router.replace("/login?registered=1");
+      router.replace(result.trial ? "/trial" : "/login?registered=1");
     } else {
       setError(result.error ?? t("Registration failed"));
       setLoading(false);
@@ -56,7 +56,7 @@ export default function RegisterPage() {
       {/* Logo / Title */}
       <div className="text-center mb-8">
         <h1 className="font-serif text-2xl font-semibold text-[var(--foreground)] tracking-tight">
-          DeepTutor
+          问鹿 Wenluma
         </h1>
         <p className="mt-1 text-sm text-[var(--muted-foreground)]">
           {t("Create your account")}
@@ -184,7 +184,7 @@ export default function RegisterPage() {
       </p>
 
       <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">
-        {t("DeepTutor · Agent-Native Learning")}
+        <Link href="/studio">返回问鹿首页</Link>
       </p>
     </div>
   );

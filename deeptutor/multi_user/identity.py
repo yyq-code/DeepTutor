@@ -88,6 +88,8 @@ def _canonical_record(
         record["book_permission"] = canonical_book_permission(value.get("book_permission"))
     if "learner_profile" in value:
         record["learner_profile"] = normalize_profile(value.get("learner_profile"))
+    if "trial_answers" in value:
+        record["trial_answers"] = value["trial_answers"]
     return record
 
 
@@ -227,6 +229,8 @@ def save_user(
     hashed_password: str,
     role: Role = "user",
     preset: AccountPreset = "standard",
+    *,
+    public_signup: bool = False,
 ) -> dict[str, Any]:
     USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
     # Read-modify-write must be atomic so concurrent first-time registrations
@@ -236,13 +240,15 @@ def save_user(
         # to disk below, and the bootstrap admin must stay an in-memory overlay.
         users = load_users()
         env_username, _ = _env_bootstrap_admin()
+        if public_signup and (username in users or username == env_username):
+            raise FileExistsError("Account already exists")
         # A configured bootstrap admin counts as an existing account, so the
         # first account an operator creates from /admin/users is not silently
         # promoted — that endpoint documents role="user" (#849). Re-saving the
         # bootstrap admin's own username adopts it into the store instead, and
         # must keep the admin role.
         account_exists = bool(users) or (bool(env_username) and env_username != username)
-        effective_role: Role = role if account_exists else "admin"
+        effective_role: Role = "user" if public_signup else (role if account_exists else "admin")
         existing = users.get(username) or {}
         effective_preset = str(existing.get("preset") or preset or "standard")
         if effective_preset not in {"standard", "learner", "custom"}:
@@ -259,8 +265,24 @@ def save_user(
             "learner_profile": normalize_profile(existing.get("learner_profile")),
         }
         users[username] = record
+        if public_signup or "trial_answers" in existing:
+            record["trial_answers"] = existing.get("trial_answers", [])
         _write_users(users)
     return record
+
+
+def trial_answers(username: str, user_id: str, step: int | None = None, choice: int = 0):
+    """Persist each exercise once, including concurrent submissions from two tabs."""
+    with _USERS_WRITE_LOCK:
+        users = load_users()
+        record = users.get(username)
+        if not record or record["id"] != user_id or "trial_answers" not in record:
+            return None
+        answers = record["trial_answers"]
+        if step is not None and len(answers) == step:
+            answers.append(choice)
+            _write_users(users)
+        return list(answers)
 
 
 def list_user_info(  # nosec B107 - empty defaults mean "no env fallback supplied".

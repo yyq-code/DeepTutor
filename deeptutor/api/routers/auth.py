@@ -48,7 +48,7 @@ from deeptutor.multi_user.device_credentials import (
     list_device_credentials,
     revoke_device_credential,
 )
-from deeptutor.multi_user.identity import get_user_by_id
+from deeptutor.multi_user.identity import get_user_by_id, save_user, trial_answers
 from deeptutor.multi_user.learning_access import learning_policy_for_user
 from deeptutor.multi_user.models import AccountPreset
 from deeptutor.multi_user.paths import local_admin_user
@@ -79,6 +79,7 @@ from deeptutor.services.auth import (
     decode_token,
     delete_user,
     get_user_info,
+    hash_password,
     is_first_user,
     list_users,
     register_pb,
@@ -342,6 +343,7 @@ class AuthStatusResponse(BaseModel):
 
     enabled: bool
     authenticated: bool
+    trial: bool = False
     user_id: str | None = None
     username: str | None = None
     role: str | None = None
@@ -922,6 +924,7 @@ async def auth_status(
     return AuthStatusResponse(
         enabled=True,
         authenticated=payload is not None,
+        trial=bool(payload and not POCKETBASE_ENABLED and trial_answers(payload.username, payload.user_id) is not None),
         user_id=payload.user_id if payload else None,
         username=payload.username if payload else None,
         role=payload.role if payload else None,
@@ -976,6 +979,7 @@ async def login(body: LoginRequest, request: Request, response: Response) -> dic
     return {
         "ok": True,
         "user_id": result.user_id,
+        "trial": trial_answers(result.username, result.user_id) is not None,
         "username": result.username,
         "role": result.role,
         "is_admin": result.role == "admin",
@@ -1288,7 +1292,17 @@ async def register(body: RegisterRequest, request: Request, response: Response) 
             "is_admin": False,
         }
 
-    # Standard mode — only allowed before the first admin exists.
+    if _public_signup_enabled():
+        try:
+            record = save_user(body.username, hash_password(body.password), preset="learner", public_signup=True)
+        except FileExistsError as exc:
+            raise HTTPException(status_code=409, detail="Username already taken") from exc
+        token = create_token(body.username, "user", record["id"])
+        response.set_cookie(value=token, max_age=_COOKIE_MAX_AGE, **_cookie_attrs())
+        return {"ok": True, "user_id": record["id"], "username": body.username,
+                "role": "user", "is_admin": False, "is_first_user": False, "trial": True}
+
+    # Standard private deployments retain the administrator bootstrap flow.
     if not is_first_user():
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -1324,7 +1338,50 @@ async def register(body: RegisterRequest, request: Request, response: Response) 
 @router.get("/is_first_user")
 async def check_is_first_user() -> dict:
     """Return whether the user store is empty (used by the register UI)."""
-    return {"is_first_user": is_first_user() if AUTH_ENABLED else False}
+    return {"is_first_user": is_first_user() if AUTH_ENABLED and not _public_signup_enabled() else False}
+
+
+def _public_signup_enabled() -> bool:
+    return AUTH_ENABLED and not POCKETBASE_ENABLED and os.getenv("DEEPTUTOR_PUBLIC_SIGNUP") == "1"
+
+
+_TRIAL_LESSON = [
+    ("一件 80 元的外套打八折，售价是多少？", ["16 元", "64 元", "72 元"], 1, "八折表示支付原价的 80%，所以 80 × 0.8 = 64 元。"),
+    ("原价 100 元的书先涨价 20%，再降价 20%，最终售价是多少？", ["96 元", "100 元", "104 元"], 0, "涨价后是 120 元。第二次的 20% 以 120 元为基数，所以最后是 96 元。"),
+    ("一件商品打七五折后的售价是 90 元，原价是多少？", ["112.5 元", "120 元", "135 元"], 1, "折后价 = 原价 × 0.75，因此原价为 90 ÷ 0.75 = 120 元。"),
+]
+
+
+class TrialAnswer(BaseModel):
+    step: int = Field(ge=0, lt=len(_TRIAL_LESSON))
+    choice: int = Field(ge=0, le=2)
+
+
+def _trial_view(current: TokenPayload | None, answer: TrialAnswer | None = None):
+    if not current or not AUTH_ENABLED:
+        raise HTTPException(401, detail="Please sign in")
+    answers = trial_answers(current.username, current.user_id, answer.step if answer else None,
+                            answer.choice if answer else 0)
+    if answers is None:
+        raise HTTPException(403, detail="This account does not have a trial lesson")
+    return {"completed": len(answers), "total": len(_TRIAL_LESSON), "questions": [
+        {"prompt": prompt, "choices": choices, **({"selected": answers[i], "correct": correct,
+         "explanation": explanation} if i < len(answers) else {})}
+        for i, (prompt, choices, correct, explanation) in enumerate(_TRIAL_LESSON)
+        if i <= len(answers)
+    ]}
+
+
+@router.get("/trial")
+def get_trial(response: Response, current: TokenPayload = Depends(require_auth)):
+    _no_store(response)
+    return _trial_view(current)
+
+
+@router.post("/trial")
+def answer_trial(body: TrialAnswer, response: Response, current: TokenPayload = Depends(require_auth)):
+    _no_store(response)
+    return _trial_view(current, body)
 
 
 # ---------------------------------------------------------------------------

@@ -14,11 +14,11 @@ function LoginPageContent() {
   const { t } = useTranslation();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = normalizeInternalReturnPath(searchParams.get("next"));
+  const next = searchParams.get("next");
   const resolvedNext = useCallback(
-    () =>
+    (trial = false) =>
       inheritLoginHash(
-        next,
+        normalizeInternalReturnPath(next, trial ? "/trial" : "/chat"),
         typeof window === "undefined" ? "" : window.location.hash,
       ),
     [next],
@@ -35,7 +35,7 @@ function LoginPageContent() {
     // If already authenticated, skip login
     fetchAuthStatus().then((status) => {
       if (status?.authenticated) {
-        router.replace(resolvedNext());
+        router.replace(resolvedNext(status.trial));
         return;
       }
       // No users registered yet — send straight to the registration page
@@ -56,7 +56,7 @@ function LoginPageContent() {
       // A password an admin assigned is temporary by definition — send the
       // owner straight to the form rather than letting them settle in with it.
       router.replace(
-        result.mustChangePassword ? "/profile?change=1" : resolvedNext(),
+        result.mustChangePassword ? "/profile?change=1" : resolvedNext(result.trial),
       );
     } else {
       setError(result.error ?? t("Login failed"));
@@ -69,7 +69,7 @@ function LoginPageContent() {
       {/* Logo / Title */}
       <div className="text-center mb-8">
         <h1 className="font-serif text-2xl font-semibold text-[var(--foreground)] tracking-tight">
-          DeepTutor
+          问鹿 Wenluma
         </h1>
         <p className="mt-1 text-sm text-[var(--muted-foreground)]">
           {t("Sign in to your account")}
@@ -167,7 +167,7 @@ function LoginPageContent() {
       </p>
 
       <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">
-        {t("DeepTutor · Agent-Native Learning")}
+        <Link href="/studio">返回问鹿首页</Link>
       </p>
     </div>
   );

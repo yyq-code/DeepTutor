@@ -13,6 +13,7 @@ import { updateRecoveryPrincipal } from "@/lib/recovery-principal";
 export interface AuthStatus {
   enabled: boolean;
   authenticated: boolean;
+  trial?: boolean;
   user_id?: string;
   username?: string;
   role?: string;
@@ -118,7 +119,7 @@ export function fetchAuthStatus(): Promise<AuthStatus | null> {
 export async function login(
   username: string,
   password: string,
-): Promise<{ ok: boolean; error?: string; mustChangePassword?: boolean }> {
+): Promise<{ ok: boolean; error?: string; mustChangePassword?: boolean; trial?: boolean }> {
   try {
     const res = await apiFetch(apiUrl("/api/auth/login"), {
       method: "POST",
@@ -132,10 +133,11 @@ export async function login(
     if (res.ok) {
       const data = (await res.json().catch(() => ({}))) as {
         must_change_password?: boolean;
+        trial?: boolean;
       };
       invalidateAuthStatusCache();
       broadcastAuthBoundary();
-      return { ok: true, mustChangePassword: Boolean(data.must_change_password) };
+      return { ok: true, mustChangePassword: Boolean(data.must_change_password), trial: data.trial };
     }
 
     const data = await res.json().catch(() => ({}));
@@ -170,6 +172,7 @@ export async function register(
   ok: boolean;
   role?: string;
   is_first_user?: boolean;
+  trial?: boolean;
   error?: string;
 }> {
   try {
@@ -186,7 +189,7 @@ export async function register(
     if (res.ok) {
       invalidateAuthStatusCache();
       broadcastAuthBoundary();
-      return { ok: true, role: data.role, is_first_user: data.is_first_user };
+      return { ok: true, role: data.role, is_first_user: data.is_first_user, trial: data.trial === true };
     }
     return { ok: false, error: extractDetail(data.detail) };
   } catch {
